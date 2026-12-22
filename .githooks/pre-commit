@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+# Only inspect what will actually be committed.
+git diff --cached --quiet -- composer.json composer.lock package.json package-lock.json && exit 0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+audit() (
+    for file in "$@"; do
+        git show ":$file" > "$tmp/$file"
+    done
+    cd "$tmp"
+    case "$1" in
+        composer.json)
+            composer --no-plugins --no-scripts validate --no-check-publish
+            composer --no-plugins --no-scripts audit --locked
+            ;;
+        package.json)
+            npm ci --dry-run --ignore-scripts --no-audit
+            npm audit --package-lock-only --ignore-scripts
+            ;;
+    esac
+)
+
+if ! git diff --cached --quiet -- composer.json composer.lock; then
+    audit composer.json composer.lock
+fi
+if ! git diff --cached --quiet -- package.json package-lock.json; then
+    audit package.json package-lock.json
+fi
